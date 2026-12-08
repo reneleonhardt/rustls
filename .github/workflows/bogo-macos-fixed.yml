@@ -1,0 +1,52 @@
+name: macOS BoGo (fixed)
+
+'on':
+  push:
+    branches: [fix/bogo-macos-loader-path-CI]
+
+permissions:
+  contents: read
+
+env:
+  RUSTFLAGS: --deny warnings
+  AWS_LC_SYS_NO_JITTER_ENTROPY: '1'
+
+jobs:
+  bogo:
+    name: ${{ matrix.build }}
+    runs-on: macos-26
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - build: FIPS
+            provider: aws-lc-rs-fips
+          - build: Default non-FIPS
+            provider: aws-lc-rs
+          - build: Forced-dynamic non-FIPS
+            provider: aws-lc-rs
+            force_dynamic: '1'
+    steps:
+      - name: Check out the fixed revision
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - name: Run BoGo
+        working-directory: bogo
+        shell: bash
+        env:
+          BOGO_SHIM_PROVIDER: ${{ matrix.provider }}
+          FORCE_DYNAMIC: ${{ matrix.force_dynamic }}
+        run: |
+          if [[ "$FORCE_DYNAMIC" == 1 ]]; then
+            export AWS_LC_SYS_STATIC=0
+          fi
+          ./runme -num-workers 3 2>&1 | tee "$RUNNER_TEMP/bogo.log"
+          # The baseline launcher can return zero after the runner fails.
+          grep -Fxq PASS "$RUNNER_TEMP/bogo.log"
